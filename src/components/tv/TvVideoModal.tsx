@@ -58,10 +58,12 @@ export default function TvVideoModal({ video }: { video: Video }) {
           controls: 0,
           disablekb: 1,
           fs: 0,
+          vq: "hd720",
         },
         events: {
           onReady: (event: any) => {
             const player = event.target;
+            player.setPlaybackQuality?.("hd720");
             safePlay(() => player.playVideo?.());
             setIsPlaying(player.getPlayerState?.() === 1);
           },
