@@ -52,6 +52,8 @@ export function useSpatialNav({
       }
 
       if (event.key === "Enter") {
+        // Holding OK for a long-press must not re-activate the item the menu moves focus to.
+        if (event.repeat) return;
         if (active instanceof HTMLElement && active.matches("[data-focusable]") && scope.contains(active)) {
           event.preventDefault();
           active.click();

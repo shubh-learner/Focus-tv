@@ -3,14 +3,17 @@
 import { useRef, useState } from "react";
 
 export default function TvSectionDialog({
+  initialName,
   onSave,
   onClose,
 }: {
+  initialName?: string;
   onSave: (name: string) => Promise<void>;
   onClose: () => void;
 }) {
   const scopeRef = useRef<HTMLDivElement | null>(null);
-  const [name, setName] = useState("");
+  const editing = initialName !== undefined;
+  const [name, setName] = useState(initialName ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,7 +32,7 @@ export default function TvSectionDialog({
     try {
       await onSave(trimmed);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't create section");
+      setError(err instanceof Error ? err.message : "Couldn't save section");
       setSaving(false);
     }
   }
@@ -46,7 +49,7 @@ export default function TvSectionDialog({
       data-focus-scope
       role="dialog"
       aria-modal="true"
-      aria-label="Add section"
+      aria-label={editing ? "Edit section" : "Add section"}
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-8 backdrop-blur-md"
     >
@@ -55,9 +58,13 @@ export default function TvSectionDialog({
         onClick={(event) => event.stopPropagation()}
         className="w-full max-w-xl rounded-3xl border border-white/15 bg-white/10 p-7 shadow-2xl backdrop-blur-2xl"
       >
-        <h2 className="mb-1 text-2xl font-medium tracking-tight">Add a section</h2>
+        <h2 className="mb-1 text-2xl font-medium tracking-tight">
+          {editing ? "Edit section" : "Add a section"}
+        </h2>
         <p className="mb-5 text-sm leading-relaxed text-white/50">
-          Give the section a name. You can add channels to it from the sidebar afterwards.
+          {editing
+            ? "Change the section name."
+            : "Give the section a name. You can add channels to it from the sidebar afterwards."}
         </p>
 
         {error && <p className="mb-4 text-sm text-red-300">{error}</p>}
@@ -92,7 +99,7 @@ export default function TvSectionDialog({
             aria-busy={saving}
             className="rounded-full bg-white/90 px-6 py-3 text-sm font-medium text-black transition duration-[220ms] focus:scale-[1.06] focus:outline-none focus:ring-2 focus:ring-white/70"
           >
-            {saving ? "Creating…" : "Create"}
+            {saving ? (editing ? "Saving…" : "Creating…") : editing ? "Save" : "Create"}
           </button>
         </div>
       </form>

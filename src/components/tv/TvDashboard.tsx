@@ -55,12 +55,14 @@ export default function TvDashboard({
   const [searchOpen, setSearchOpen] = useState(false);
   const [keywordChannelId, setKeywordChannelId] = useState<string | null>(null);
   const [sectionDialogOpen, setSectionDialogOpen] = useState(false);
-  const [deleteArmedId, setDeleteArmedId] = useState<string | null>(null);
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
+  const [movingSectionId, setMovingSectionId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const dialogFocusRef = useRef<HTMLElement | null>(null);
   const sidebarFocusRef = useRef<HTMLElement | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const sectionMenuBackRef = useRef<(() => boolean) | null>(null);
 
   function closeVideo() {
     setPlaying(null);
@@ -71,6 +73,7 @@ export default function TvDashboard({
     setSearchOpen(false);
     setKeywordChannelId(null);
     setSectionDialogOpen(false);
+    setEditingSectionId(null);
     requestAnimationFrame(() => dialogFocusRef.current?.focus());
   }
 
@@ -102,6 +105,12 @@ export default function TvDashboard({
   }
 
   function handleBack() {
+    if (sectionMenuBackRef.current?.()) return true;
+    if (movingSectionId) {
+      setMovingSectionId(null);
+      setNotice(null);
+      return true;
+    }
     if (searchOpen || keywordChannelId || sectionDialogOpen) {
       closeDialogs();
       return true;
@@ -122,7 +131,7 @@ export default function TvDashboard({
     return () => {
       delete window.__focusBack;
     };
-  }, [searchOpen, keywordChannelId, sectionDialogOpen, sidebarOpen, playing]);
+  }, [searchOpen, keywordChannelId, sectionDialogOpen, movingSectionId, sidebarOpen, playing]);
 
   async function loadFeed() {
     setRefreshing(true);
@@ -207,8 +216,6 @@ export default function TvDashboard({
     );
   }
 
-  const activeIndex = feed.findIndex((section) => section.section.id === activeSectionId);
-
   function openVideo(video: Video) {
     returnFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -249,48 +256,87 @@ export default function TvDashboard({
   function openSectionDialog() {
     dialogFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setEditingSectionId(null);
     setSectionDialogOpen(true);
   }
 
-  async function createSection(name: string) {
-    const res = await fetch("/api/sections", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error ?? "Couldn't create section");
+  function openEditSection(id: string) {
+    dialogFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setEditingSectionId(id);
+    setSectionDialogOpen(true);
+  }
 
-    setFeed((current) => [...current, { section: data.section, channels: [] }]);
-    setActiveSectionId(data.section.id);
+  async function saveSection(name: string) {
+    if (editingSectionId) {
+      const res = await fetch(`/api/sections/${editingSectionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Couldn't rename section");
+
+      setFeed((current) =>
+        current.map((entry) =>
+          entry.section.id === editingSectionId
+            ? { ...entry, section: { ...entry.section, name: data.section?.name ?? name } }
+            : entry
+        )
+      );
+    } else {
+      const res = await fetch("/api/sections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Couldn't create section");
+
+      setFeed((current) => [...current, { section: data.section, channels: [] }]);
+      setActiveSectionId(data.section.id);
+    }
     closeDialogs();
   }
 
-  async function deleteSection() {
-    if (!active) return;
-    if (deleteArmedId !== active.section.id) {
-      setDeleteArmedId(active.section.id);
+  async function deleteSection(id: string) {
+    const target = feed.find((entry) => entry.section.id === id);
+    if (!target) return;
+
+    if (target.channels.length > 0) {
+      setError(null);
+      setNotice(
+        "This section cannot be deleted because it contains channels. Please move or remove its channels first."
+      );
       return;
     }
 
-    setDeleteArmedId(null);
-    const res = await fetch(`/api/sections/${active.section.id}`, { method: "DELETE" });
+    if (!window.confirm(`Delete "${target.section.name}"?`)) return;
+
+    const res = await fetch(`/api/sections/${target.section.id}`, { method: "DELETE" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       setError(data.error ?? "Couldn't delete section");
       return;
     }
 
-    const remaining = feed.filter((section) => section.section.id !== active.section.id);
+    const remaining = feed.filter((entry) => entry.section.id !== target.section.id);
     setFeed(remaining);
-    if (activeSectionId === active.section.id) {
+    setNotice(null);
+    if (activeSectionId === target.section.id) {
       setActiveSectionId(remaining[0]?.section.id ?? null);
     }
   }
 
-  async function moveSection(direction: -1 | 1) {
-    if (!activeSectionId) return;
-    const index = feed.findIndex((section) => section.section.id === activeSectionId);
+  function startMove(id: string) {
+    setActiveSectionId(id);
+    setMovingSectionId(id);
+    setError(null);
+    setNotice("Use ← → to move the section. Press Back when done.");
+  }
+
+  async function moveSection(id: string, direction: -1 | 1) {
+    const index = feed.findIndex((entry) => entry.section.id === id);
     const target = index + direction;
     if (index < 0 || target < 0 || target >= feed.length) return;
 
@@ -314,6 +360,22 @@ export default function TvDashboard({
       void loadFeed();
     }
   }
+
+  useEffect(() => {
+    if (!movingSectionId) return;
+    const sectionId = movingSectionId;
+
+    function handleMoveKey(event: KeyboardEvent) {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      moveSection(sectionId, event.key === "ArrowLeft" ? -1 : 1);
+    }
+
+    window.addEventListener("keydown", handleMoveKey, true);
+    return () => window.removeEventListener("keydown", handleMoveKey, true);
+  }, [movingSectionId, feed]);
 
   return (
     <>
@@ -343,16 +405,16 @@ export default function TvDashboard({
       <TvSectionBar
         sections={feed}
         activeId={activeSectionId}
-        canMoveLeft={activeIndex > 0}
-        canMoveRight={activeIndex >= 0 && activeIndex < feed.length - 1}
         onSelect={(id) => {
-          setDeleteArmedId(null);
+          setMovingSectionId(null);
+          setNotice(null);
           setActiveSectionId(id);
         }}
         onAdd={openSectionDialog}
+        onEdit={openEditSection}
+        onStartMove={startMove}
         onDelete={deleteSection}
-        onMove={moveSection}
-        deleteArmed={deleteArmedId === activeSectionId}
+        menuBackRef={sectionMenuBackRef}
       />
 
       {error && (
@@ -420,7 +482,16 @@ export default function TvDashboard({
       )}
 
       {sectionDialogOpen && (
-        <TvSectionDialog onSave={createSection} onClose={closeDialogs} />
+        <TvSectionDialog
+          key={editingSectionId ?? "new"}
+          initialName={
+            editingSectionId
+              ? feed.find((entry) => entry.section.id === editingSectionId)?.section.name
+              : undefined
+          }
+          onSave={saveSection}
+          onClose={closeDialogs}
+        />
       )}
 
       <div
