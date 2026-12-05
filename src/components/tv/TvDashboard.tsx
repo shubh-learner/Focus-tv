@@ -4,12 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { moveItem } from "@/lib/move-item";
 import { shuffle } from "@/lib/shuffle";
 import type { Channel, SectionFeed, Video } from "@/lib/types";
 import { useSpatialNav } from "./useSpatialNav";
 import TvGrid from "./TvGrid";
 import TvSearchOverlay from "./TvSearchOverlay";
 import TvKeywordDialog from "./TvKeywordDialog";
+import TvSectionBar from "./TvSectionBar";
+import TvSectionDialog from "./TvSectionDialog";
 import TvVideoModal from "./TvVideoModal";
 
 declare global {
@@ -51,6 +54,8 @@ export default function TvDashboard({
   const [playing, setPlaying] = useState<Video | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [keywordChannelId, setKeywordChannelId] = useState<string | null>(null);
+  const [sectionDialogOpen, setSectionDialogOpen] = useState(false);
+  const [deleteArmedId, setDeleteArmedId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const dialogFocusRef = useRef<HTMLElement | null>(null);
@@ -65,6 +70,7 @@ export default function TvDashboard({
   function closeDialogs() {
     setSearchOpen(false);
     setKeywordChannelId(null);
+    setSectionDialogOpen(false);
     requestAnimationFrame(() => dialogFocusRef.current?.focus());
   }
 
@@ -96,7 +102,7 @@ export default function TvDashboard({
   }
 
   function handleBack() {
-    if (searchOpen || keywordChannelId) {
+    if (searchOpen || keywordChannelId || sectionDialogOpen) {
       closeDialogs();
       return true;
     }
@@ -116,7 +122,7 @@ export default function TvDashboard({
     return () => {
       delete window.__focusBack;
     };
-  }, [searchOpen, keywordChannelId, sidebarOpen, playing]);
+  }, [searchOpen, keywordChannelId, sectionDialogOpen, sidebarOpen, playing]);
 
   async function loadFeed() {
     setRefreshing(true);
@@ -201,6 +207,8 @@ export default function TvDashboard({
     );
   }
 
+  const activeIndex = feed.findIndex((section) => section.section.id === activeSectionId);
+
   function openVideo(video: Video) {
     returnFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -238,6 +246,75 @@ export default function TvDashboard({
     closeDialogs();
   }
 
+  function openSectionDialog() {
+    dialogFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSectionDialogOpen(true);
+  }
+
+  async function createSection(name: string) {
+    const res = await fetch("/api/sections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? "Couldn't create section");
+
+    setFeed((current) => [...current, { section: data.section, channels: [] }]);
+    setActiveSectionId(data.section.id);
+    closeDialogs();
+  }
+
+  async function deleteSection() {
+    if (!active) return;
+    if (deleteArmedId !== active.section.id) {
+      setDeleteArmedId(active.section.id);
+      return;
+    }
+
+    setDeleteArmedId(null);
+    const res = await fetch(`/api/sections/${active.section.id}`, { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.error ?? "Couldn't delete section");
+      return;
+    }
+
+    const remaining = feed.filter((section) => section.section.id !== active.section.id);
+    setFeed(remaining);
+    if (activeSectionId === active.section.id) {
+      setActiveSectionId(remaining[0]?.section.id ?? null);
+    }
+  }
+
+  async function moveSection(direction: -1 | 1) {
+    if (!activeSectionId) return;
+    const index = feed.findIndex((section) => section.section.id === activeSectionId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= feed.length) return;
+
+    const next = moveItem(feed, index, target);
+    setFeed(next);
+    setError(null);
+
+    try {
+      const responses = await Promise.all(
+        next.map(({ section }, position) =>
+          fetch(`/api/sections/${section.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ position }),
+          })
+        )
+      );
+      if (responses.some((res) => !res.ok)) throw new Error("reorder failed");
+    } catch {
+      setError("Couldn't reorder sections");
+      void loadFeed();
+    }
+  }
+
   return (
     <>
       <main
@@ -262,6 +339,21 @@ export default function TvDashboard({
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </header>
+
+      <TvSectionBar
+        sections={feed}
+        activeId={activeSectionId}
+        canMoveLeft={activeIndex > 0}
+        canMoveRight={activeIndex >= 0 && activeIndex < feed.length - 1}
+        onSelect={(id) => {
+          setDeleteArmedId(null);
+          setActiveSectionId(id);
+        }}
+        onAdd={openSectionDialog}
+        onDelete={deleteSection}
+        onMove={moveSection}
+        deleteArmed={deleteArmedId === activeSectionId}
+      />
 
       {error && (
         <div
@@ -290,7 +382,7 @@ export default function TvDashboard({
           <TvGrid channels={active.channels} videos={activeVideos} onPlay={openVideo} />
         ) : (
           <div className="rounded-3xl border border-white/10 bg-white/5 p-8 text-white/50">
-            Add a section on the web app, then come back here to watch.
+            Add a section above, then add channels from the sidebar.
           </div>
         )}
       </section>
@@ -325,6 +417,10 @@ export default function TvDashboard({
           onSave={saveKeywords}
           onClose={closeDialogs}
         />
+      )}
+
+      {sectionDialogOpen && (
+        <TvSectionDialog onSave={createSection} onClose={closeDialogs} />
       )}
 
       <div

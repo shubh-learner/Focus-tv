@@ -29,14 +29,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Section name is required" }, { status: 400 });
   }
 
-  // New sections go to the end of the list
-  const { count } = await supabase
+  // New sections go after the last position, even if deleting left gaps.
+  const { data: last } = await supabase
     .from("sections")
-    .select("*", { count: "exact", head: true });
+    .select("position")
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
   const { data, error } = await supabase
     .from("sections")
-    .insert({ user_id: user.id, name: name.trim(), position: count ?? 0 })
+    .insert({ user_id: user.id, name: name.trim(), position: (last?.position ?? -1) + 1 })
     .select()
     .single();
 
