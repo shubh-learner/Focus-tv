@@ -57,13 +57,6 @@ export default function TvDashboard({
   const sidebarFocusRef = useRef<HTMLElement | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
-    // Shuffle after hydration so server and client render the same first frame.
-    const timer = setTimeout(() => setVideoOrder(shuffledVideoIds(initialFeed)), 0);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   function closeVideo() {
     setPlaying(null);
     requestAnimationFrame(() => returnFocusRef.current?.focus());
@@ -77,7 +70,6 @@ export default function TvDashboard({
 
   function applyFeed(next: SectionFeed[]) {
     setFeed(next);
-    setVideoOrder(shuffledVideoIds(next));
   }
 
   function openSidebar() {
@@ -201,11 +193,13 @@ export default function TvDashboard({
   const orderIndex = new Map(
     (videoOrder[activeSectionId ?? ""] ?? []).map((id, index) => [id, index])
   );
-  activeVideos.sort(
-    (a, b) =>
-      (orderIndex.get(a.video.video_id) ?? Number.MAX_SAFE_INTEGER) -
-      (orderIndex.get(b.video.video_id) ?? Number.MAX_SAFE_INTEGER)
-  );
+  if (orderIndex.size > 0) {
+    activeVideos.sort(
+      (a, b) =>
+        (orderIndex.get(a.video.video_id) ?? Number.MAX_SAFE_INTEGER) -
+        (orderIndex.get(b.video.video_id) ?? Number.MAX_SAFE_INTEGER)
+    );
+  }
 
   function openVideo(video: Video) {
     returnFocusRef.current =

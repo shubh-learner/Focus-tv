@@ -102,9 +102,8 @@ export default function TvVideoModal({ video }: { video: Video }) {
       aria-label="Video player"
       className="fixed inset-0 z-50 bg-black"
     >
-      {/* YouTube serves 720p here; keep the CSS surface modest for the TV WebView. */}
       <div className="flex h-full w-full items-center justify-center">
-        <div className="relative aspect-video w-full max-w-[720px] bg-black">
+        <div className="relative aspect-video w-full bg-black">
           <div ref={containerRef} className="h-full w-full [&>iframe]:pointer-events-none" />
         </div>
       </div>
