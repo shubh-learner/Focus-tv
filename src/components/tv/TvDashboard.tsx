@@ -222,6 +222,15 @@ export default function TvDashboard({
     setPlaying(video);
   }
 
+  function playNextVideo() {
+    if (activeVideos.length <= 1) return;
+    const pool = activeVideos.filter(
+      (entry) => entry.video.video_id !== playing?.video_id
+    );
+    const next = pool[Math.floor(Math.random() * pool.length)];
+    if (next) setPlaying(next.video);
+  }
+
   const keywordEntry = active?.channels.find(
     (entry) => entry.channel.channel_id === keywordChannelId
   );
@@ -455,6 +464,7 @@ export default function TvDashboard({
         <TvVideoModal
           key={playing.video_id}
           video={playing}
+          onEnded={playNextVideo}
         />
       )}
 

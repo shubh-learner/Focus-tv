@@ -32,7 +32,13 @@ function loadYouTubeIframeAPI(): Promise<void> {
   return apiLoadPromise;
 }
 
-export default function TvVideoModal({ video }: { video: Video }) {
+export default function TvVideoModal({
+  video,
+  onEnded,
+}: {
+  video: Video;
+  onEnded?: () => void;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<any>(null);
   const playButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -67,7 +73,10 @@ export default function TvVideoModal({ video }: { video: Video }) {
             safePlay(() => player.playVideo?.());
             setIsPlaying(player.getPlayerState?.() === 1);
           },
-          onStateChange: (event: any) => setIsPlaying(event.data === 1),
+          onStateChange: (event: any) => {
+            setIsPlaying(event.data === 1);
+            if (event.data === 0) onEnded?.();
+          },
           onError: () => setError(true),
         },
       });
